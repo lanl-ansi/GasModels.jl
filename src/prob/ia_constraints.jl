@@ -14,16 +14,19 @@ Self-mapping sufficient conditions:
 
 """
     build_ia_model(gm, n; optimizer=nothing, reversal_allowed=false, π_scale=1.0,
-                   linear_only=false, ε_secondary=nothing)
+                   linear_only=false, ε_secondary=nothing, objective=:sum, log_offset=1e-6,
+                   log_offset_si=nothing, exclude_inputs=Set{Int}(), ratio_mode=:free)
 
-Build the Inner Approximation optimization model.
+Build the Inner Approximation optimization model. To build and solve it with one of the three
+objectives, see `solve_ia_flexibility`.
 
 Creates a JuMP model with:
 - Decision variables: ℓ_x^+, ℓ_x^-, ℓ_u^+, ℓ_u^-
 - Auxiliary variables: r^+, r^- (residual bounds)
 - Self-mapping constraints (matrix-based)
 - Physical feasibility constraints
-- Objective: maximize polytope volume
+- Objective: flexibility of the withdrawal-role inputs (sum, log, or max-min of their
+  certified widths; see `_add_ia_objective!` in ia_objective.jl)
 
 # Arguments
 - `gm::AbstractGasModel`: Gas model with fixed point attached
@@ -44,6 +47,17 @@ Creates a JuMP model with:
   "don't-care" variables that are otherwise free at zero cost to the primary
   objective, at the (typically negligible) cost of ε in primary objective value.
   Default: `nothing` (no secondary term, matches original behavior).
+- `objective::Symbol`: `:sum` (default, original behavior), `:log`, or `:maxmin`.
+  See `_add_ia_objective!`.
+- `log_offset::Real`: offset δ inside the `:log` objective, log(w + δ), in per-unit
+  (default 1e-6).
+- `log_offset_si`: δ in physical flow units (kg/s); overrides `log_offset`.
+- `exclude_inputs`: input indices left out of the objective, e.g. inputs that cannot move at
+  this operating point (see `ia_inflexible_inputs`).
+- `ratio_mode::Symbol`: how compressor-ratio inputs are treated.
+  * `:free` (default): ratio widths are free variables not in the objective, so
+    their values are arbitrary (any width that does not cost the objective)
+  * `:fixed`: ratio widths fixed to zero (ratios held at the fixed point)
 
 Returns: JuMP model
 """
@@ -54,9 +68,25 @@ function build_ia_model(
     reversal_allowed::Bool=false,
     π_scale::Float64=1.0,
     linear_only::Bool=false,
-    ε_secondary::Union{Nothing,Real}=nothing
+    ε_secondary::Union{Nothing,Real}=nothing,
+    objective::Symbol=:sum,
+    log_offset::Real=1e-6,
+    log_offset_si::Union{Nothing,Real}=nothing,
+    exclude_inputs=Set{Int}(),
+    ratio_mode::Symbol=:free
+    # [not used for the paper]
+    # normalization::Union{Nothing,Symbol}=nothing,
+    # achievable=nothing,
+    # ratio_weight::Real=0.0
 )
-    @info "Building IA optimization model (linear_only=$linear_only, ε_secondary=$ε_secondary)"
+    @info "Building IA optimization model (linear_only=$linear_only, ε_secondary=$ε_secondary, objective=$objective, ratio_mode=$ratio_mode)"
+    # [not used for the paper] ratio modes :joint and :objective
+    ratio_mode in (:free, :fixed) ||
+        @_error("unknown IA ratio_mode $(ratio_mode); use :free or :fixed")
+    if !isnothing(log_offset_si)
+        # δ given in physical flow units (kg/s); widths are per-unit
+        log_offset = log_offset_si / gm.ref[:it][gm_it_sym][:base_flow]
+    end
 
     # Compute coefficient matrices
     matrices = compute_ia_coefficient_matrices(gm, n, π_scale=π_scale)
@@ -86,6 +116,14 @@ function build_ia_model(
     JuMP.@variable(model, r_minus[1:n_states])
 
     @info "Variables created: $(n_states) states, $(n_inputs) inputs"
+
+    if ratio_mode == :fixed
+        # Hold compressor ratios at their fixed-point values
+        for idx in values(input_map[:compressor_ratio])
+            JuMP.fix(ℓ_u_plus[idx], 0.0; force=true)
+            JuMP.fix(ℓ_u_minus[idx], 0.0; force=true)
+        end
+    end
 
     if linear_only
         # Pure linear self-mapping: ignore Weymouth/bilinear curvature entirely
@@ -122,7 +160,15 @@ function build_ia_model(
         ℓ_x_plus, ℓ_x_minus, ℓ_u_plus, ℓ_u_minus,
         r_plus, r_minus,
         input_map;
-        ε_secondary=ε_secondary
+        ε_secondary=ε_secondary,
+        objective=objective,
+        log_offset=log_offset,
+        exclude_inputs=exclude_inputs
+        # [not used for the paper]
+        # normalization=normalization,
+        # achievable=achievable,
+        # joint_ratios=(ratio_mode == :joint),
+        # ratio_weight=(ratio_mode == :objective ? ratio_weight : 0.0)
     )
 
     @info "Model construction complete"
@@ -432,6 +478,20 @@ function _add_physical_bounds_constraints!(
         JuMP.@constraint(model, fg_star + ℓ_u_plus[receipt_idx] <= fg_max)
     end
 
+    # Delivery bounds (non-slack only, slack deliveries are handled as state variables)
+    for k in sort(collect(keys(ref(gm, n, :delivery))))
+        haskey(input_map[:delivery], k) || continue
+        delivery = ref(gm, n, :delivery, k)
+        delivery_idx = input_map[:delivery][k]
+
+        fd_star = _ia_fp_value(gm, n, :delivery, k, "fd")
+        fd_min = delivery["withdrawal_min"]
+        fd_max = delivery["withdrawal_max"]
+
+        JuMP.@constraint(model, fd_star - ℓ_u_minus[delivery_idx] >= fd_min)
+        JuMP.@constraint(model, fd_star + ℓ_u_plus[delivery_idx] <= fd_max)
+    end
+
     # Transfer bounds (non-slack only, slack transfers are handled as state variables)
     for k in sort(collect(keys(ref(gm, n, :transfer))))
         haskey(input_map[:transfer], k) || continue
@@ -480,62 +540,4 @@ function _add_physical_bounds_constraints!(
     end
 
     @info "Physical feasibility constraints added"
-end
-
-
-"""
-Add objective: maximize polytope volume.
-
-Uses product of half-widths: ∏(ℓ_x^+ + ℓ_x^-) × ∏(ℓ_u^+ + ℓ_u^-)
-
-For numerical stability, maximize sum of logs instead:
-    max Σ log(ℓ_x^+ + ℓ_x^-) + Σ log(ℓ_u^+ + ℓ_u^-)
-
-If `ε_secondary` is provided, a secondary term is added with weight ε that
-rewards flexibility on every state and every input NOT already in the primary
-objective (compressor ratios, receipts, and any non-withdrawal-role transfers).
-This is a lexicographic tie-break: for small enough ε it leaves the primary
-optimum essentially unchanged, while pushing otherwise-"don't-care" variables
-(free at zero cost to the primary objective) outward instead of leaving them
-at an arbitrary interior value. Note this secondary term is itself a single
-summed objective across many variables, so it is subject to the same
-redistribution degeneracy as the primary term: any split that hits the same
-sum total is equally optimal, so ties among items in the secondary sum can be
-broken arbitrarily by the solver.
-"""
-function _add_ia_objective!(
-    model, gm::AbstractGasModel, n::Int, n_states, n_inputs,
-    ℓ_x_plus, ℓ_x_minus, ℓ_u_plus, ℓ_u_minus,
-    r_plus, r_minus,
-    input_map;
-    ε_secondary::Union{Nothing,Real}=nothing
-)
-    @info "Adding objective function"
-
-    # Maximize flexibility of withdrawals only: deliveries + transfers that act
-    # in a withdrawal role (withdrawal_min >= 0). Transfers with withdrawal_min < 0
-    # can act as injections (sources) and are excluded.
-    # Excludes compressor ratios and receipts.
-    delivery_idxs = [
-        idx for (k, idx) in input_map[:delivery]
-        # if ref(gm, n, :delivery, k)["withdrawal_min"] >= 0
-    ]
-    transfer_idxs = [
-        idx for (k, idx) in input_map[:transfer]
-        if ref(gm, n, :transfer, k)["withdrawal_min"] >= 0
-    ]
-    target_idxs = vcat(delivery_idxs, transfer_idxs)
-
-    primary = sum(ℓ_u_plus[j] + ℓ_u_minus[j] for j in target_idxs)
-
-    if isnothing(ε_secondary)
-        JuMP.@objective(model, JuMP.MOI.MAX_SENSE, primary)
-        @info "Objective function added (withdrawal-role deliveries + transfers only: $(length(target_idxs)) inputs)"
-    else
-        other_input_idxs = setdiff(1:n_inputs, target_idxs)
-        secondary = sum(ℓ_x_plus[i] + ℓ_x_minus[i] for i in 1:n_states) +
-                    sum(ℓ_u_plus[j] + ℓ_u_minus[j] for j in other_input_idxs)
-        JuMP.@objective(model, JuMP.MOI.MAX_SENSE, primary + ε_secondary * secondary)
-        @info "Objective function added (primary: $(length(target_idxs)) target inputs; ε_secondary=$(ε_secondary) over $(n_states) states + $(length(other_input_idxs)) other inputs)"
-    end
 end

@@ -154,7 +154,9 @@ module GasModels
     include("prob/ia_topology.jl")
     include("prob/ia_matrix.jl")
     include("prob/ia_residuals.jl")
+    include("prob/ia_fixed_point.jl")
     include("prob/ia_constraints.jl")
+    include("prob/ia_objective.jl")
     include("prob/ia_solution.jl")
     include("prob/ia.jl")
 

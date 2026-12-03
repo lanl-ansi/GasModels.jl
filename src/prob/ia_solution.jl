@@ -215,6 +215,26 @@ function extract_ia_solution(gm::AbstractGasModel, model, n::Int=nw_id_default; 
         )
     end
 
+    # Deliveries (deviation bounds in kg/s)
+    for (k, idx) in input_map[:delivery]
+        fd_star = _ia_fp_value(gm, n, :delivery, k, "fd") * base_flow
+        Δfd_lower = -ℓ_u_minus[idx] * base_flow
+        Δfd_upper = ℓ_u_plus[idx] * base_flow
+
+        delivery = ref(gm, n, :delivery, k)
+
+        input_bounds[(:delivery, k)] = (
+            deviation_lower = Δfd_lower,
+            deviation_upper = Δfd_upper,
+            actual_lower = fd_star + Δfd_lower,
+            actual_upper = fd_star + Δfd_upper,
+            fixed_point = fd_star,
+            physical_min = delivery["withdrawal_min"] * base_flow,
+            physical_max = delivery["withdrawal_max"] * base_flow,
+            unit = "kg/s"
+        )
+    end
+
     # Transfers (deviation bounds in kg/s)
     for (k, idx) in input_map[:transfer]
         ft_star = _ia_fp_value(gm, n, :transfer, k, "ft") * base_flow
@@ -393,6 +413,22 @@ function print_ia_solution(solution; max_items=5)
             b = input_bounds[key]
             k = key[2]
             println("  Receipt $k:")
+            println("    Fixed point:  $(Printf.@sprintf("%9.3f", b.fixed_point)) $(b.unit)")
+            println("    Deviation:    [$(Printf.@sprintf("%9.3f", b.deviation_lower)), $(Printf.@sprintf("%9.3f", b.deviation_upper))] $(b.unit)")
+            println("    Actual range: [$(Printf.@sprintf("%9.3f", b.actual_lower)), $(Printf.@sprintf("%9.3f", b.actual_upper))] $(b.unit)")
+            println("    Physical min/max: [$(Printf.@sprintf("%9.3f", b.physical_min)), $(Printf.@sprintf("%9.3f", b.physical_max))] $(b.unit)")
+        end
+    end
+
+    # Deliveries
+    deliveries = sort([k for k in keys(input_bounds) if k[1] == :delivery])
+    if !isempty(deliveries)
+        println("\n--- DELIVERIES ---")
+        for (i, key) in enumerate(deliveries)
+            i > max_items && (println("  ... ($(length(deliveries) - max_items) more)"); break)
+            b = input_bounds[key]
+            k = key[2]
+            println("  Delivery $k:")
             println("    Fixed point:  $(Printf.@sprintf("%9.3f", b.fixed_point)) $(b.unit)")
             println("    Deviation:    [$(Printf.@sprintf("%9.3f", b.deviation_lower)), $(Printf.@sprintf("%9.3f", b.deviation_upper))] $(b.unit)")
             println("    Actual range: [$(Printf.@sprintf("%9.3f", b.actual_lower)), $(Printf.@sprintf("%9.3f", b.actual_upper))] $(b.unit)")
