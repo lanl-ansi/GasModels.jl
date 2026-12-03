@@ -181,12 +181,13 @@ end
 
 """
 Per-input ranges, one panel per objective. `stacked` puts the panels in a column (many inputs);
-otherwise in a row (few inputs), with each certified width labelled above its bar.
+otherwise in a row (few inputs), with each certified width labelled above its bar. `ymax` sets the
+y-axis limit (default: from this case's bounds); pass the same value to make cases comparable.
 """
-function plot_ranges(title, summaries, xlabel; stacked = true)
+function plot_ranges(title, summaries, xlabel; stacked = true, ymax = nothing)
     labels = [r.label for r in summaries[1].records]
     n = length(labels)
-    ymax = 1.12 * maximum(r.pmax for r in summaries[1].records)
+    ymax = something(ymax, 1.12 * maximum(r.pmax for r in summaries[1].records))
     panels = map(enumerate(summaries)) do (k, s)
         show_ticks = !stacked || k == length(summaries)
         p = plot(legend = k == 1 ? :outertop : false, legend_column = 3, grid = :y, gridalpha = 0.25,
@@ -236,7 +237,7 @@ all_results = []
 for case in PAPER_CASES
     gm = case.make_gm()
     summaries = [run_case(gm, case.optimizer, objective) for objective in OBJECTIVES]
-    push!(all_results, (case.name, summaries))
+    push!(all_results, (case, gm, summaries))
 
     log!("\n== $(case.name)  ($(case.title))")
     for s in summaries
@@ -250,28 +251,34 @@ for case in PAPER_CASES
         s.n <= 6 && log!("          widths " * join([@sprintf("%s=%.4f", r.label, max(r.hi - r.lo, 0.0)) for r in s.records], "  "))
         isempty(s.not_in_objective) || log!("          not in the objective (can inject): " * join(s.not_in_objective, ","))
     end
+end
 
-    solved = filter(s -> haskey(s, :records), summaries)
-    length(solved) == length(OBJECTIVES) || continue
+# Plots: one y-axis limit per network, so its cases can be compared side by side (e.g. GasLib-40 φ = 1 vs 2)
+solved_cases = [(case, gm, summaries) for (case, gm, summaries) in all_results
+                if all(s -> haskey(s, :records), summaries)]
+ymax = Dict(net => 1.12 * maximum(r.pmax for (case, _, summaries) in solved_cases if case.network == net
+                                  for s in summaries for r in s.records)
+            for net in unique(case.network for (case, _, _) in solved_cases))
+for (case, gm, summaries) in solved_cases
     if case.network == :gaslib40
-        for s in solved
+        for s in summaries
             save_plot(plot_gaslib40_map(gm, case.φ, s), "gaslib40_map_phi$(Int(case.φ))_$(s.objective)")
         end
-        save_plot(plot_ranges(case.title, solved, "GasLib sink"), "gaslib40_ranges_phi$(Int(case.φ))")
+        save_plot(plot_ranges(case.title, summaries, "GasLib sink"; ymax = ymax[:gaslib40]), "gaslib40_ranges_phi$(Int(case.φ))")
     else
-        save_plot(plot_ranges(case.title, solved, "transfer"; stacked = false), case.name)
+        save_plot(plot_ranges(case.title, summaries, "transfer"; stacked = false, ymax = ymax[:case6]), case.name)
     end
 end
 
 log!("\n" * "="^100)
 log!("SUMMARY")
 log!(@sprintf("%-38s %-7s %9s %9s %9s %9s  %s", "case", "obj", "total", "min*", "max", "flexible", "inflexible (maxmin)"))
-for (case_name, summaries) in all_results, s in summaries
+for (case, _, summaries) in all_results, s in summaries
     if haskey(s, :records)
-        log!(@sprintf("%-38s %-7s %9.4f %9.4f %9.4f %6d/%-2d  %s", case_name, s.objective, s.total, s.min, s.max,
+        log!(@sprintf("%-38s %-7s %9.4f %9.4f %9.4f %6d/%-2d  %s", case.name, s.objective, s.total, s.min, s.max,
                       s.n_flexible, s.n, join(s.inflexible, ",")))
     else
-        log!(@sprintf("%-38s %-7s %s", case_name, s.objective, s.status))
+        log!(@sprintf("%-38s %-7s %s", case.name, s.objective, s.status))
     end
 end
 log!("* min over the inputs in the objective (movable inputs for maxmin)")
