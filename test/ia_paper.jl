@@ -45,28 +45,45 @@ const C_INK = "#0b0b0b"
 =============================================================================#
 
 """
-Certified range of every withdrawal input (kg/s), ordered by label: GasLib sink number for
-deliveries, transfer id for transfers.
+Label and sort key for an input: a delivery at a GasLib junction `sink_N` is labelled `N`, any
+other delivery `D<id>`, and a transfer `T<id>`.
+"""
+function input_label(gm, kind, k)
+    if kind == :delivery
+        name = string(get(GasModels.ref(gm, 0, :junction, GasModels.ref(gm, 0, :delivery, k)["junction_id"]), "edi_id", ""))
+        m = match(r"^sink_(\d+)$", name)
+        return isnothing(m) ? ("D$k", (0, k)) : (m[1], (0, parse(Int, m[1])))
+    end
+    return ("T$k", (1, k))
+end
+
+"""
+Certified range (kg/s) of every input in the objective, i.e. the withdrawal-role inputs
+(`_ia_withdrawal_targets`: deliveries, and transfers with withdrawal_min ≥ 0), sorted by label.
+Returns `(records, not_in_objective)`, where `not_in_objective` labels any other delivery or
+transfer input (e.g. a transfer that can inject).
 """
 function input_records(gm, model, inflexible)
     solution = GasModels.extract_ia_solution(gm, model, 0, π_scale = π_SCALE)
     input_map = GasModels.build_ia_input_map(gm, 0)
-    records = []
-    for (kind, label_of) in ((:delivery, k -> replace(GasModels.ref(gm, 0, :junction, GasModels.ref(gm, 0, :delivery, k)["junction_id"])["edi_id"], "sink_" => "")),
-                             (:transfer, k -> "T$k"))
-        for (k, j) in input_map[kind]
-            haskey(solution[:input_bounds], (kind, k)) || continue
-            b = solution[:input_bounds][(kind, k)]
-            junction = GasModels.ref(gm, 0, :junction, GasModels.ref(gm, 0, kind, k)["junction_id"])
-            push!(records, (
-                label = label_of(k), sort_key = kind == :delivery ? parse(Int, label_of(k)) : k,
-                lat = get(junction, "lat", NaN), lon = get(junction, "lon", NaN),
-                fixed = b.fixed_point, lo = b.actual_lower, hi = b.actual_upper,
-                pmin = b.physical_min, pmax = b.physical_max, inflexible = j in inflexible,
-            ))
+    targets = Set(j for (j, _) in GasModels._ia_withdrawal_targets(gm, 0, input_map))
+    records, not_in_objective = [], String[]
+    for kind in (:delivery, :transfer), (k, j) in input_map[kind]
+        label, sort_key = input_label(gm, kind, k)
+        if !(j in targets)
+            push!(not_in_objective, label)
+            continue
         end
+        b = solution[:input_bounds][(kind, k)]
+        junction = GasModels.ref(gm, 0, :junction, GasModels.ref(gm, 0, kind, k)["junction_id"])
+        push!(records, (
+            label = label, sort_key = sort_key,
+            lat = get(junction, "lat", NaN), lon = get(junction, "lon", NaN),
+            fixed = b.fixed_point, lo = b.actual_lower, hi = b.actual_upper,
+            pmin = b.physical_min, pmax = b.physical_max, inflexible = j in inflexible,
+        ))
     end
-    return sort(records, by = r -> r.sort_key)
+    return sort(records, by = r -> r.sort_key), sort(not_in_objective)
 end
 
 "Solve one case with one objective; returns a summary NamedTuple (status only, if the IA fails)."
@@ -77,7 +94,7 @@ function run_case(gm, optimizer, objective)
     status = termination_status(model)
     status in ACCEPTABLE_STATUSES || return (objective = objective, status = status)
 
-    records = input_records(gm, model, inflexible)
+    records, not_in_objective = input_records(gm, model, inflexible)
     widths = [max(r.hi - r.lo, 0.0) for r in records]
     movable = [w for (r, w) in zip(records, widths) if !r.inflexible]
     return (
@@ -85,7 +102,7 @@ function run_case(gm, optimizer, objective)
         total = sum(widths), min = minimum(movable), max = maximum(widths),
         increase = sum(r.hi - r.fixed for r in records), decrease = sum(r.fixed - r.lo for r in records),
         n_flexible = count(>(TOLERANCE), widths), n = length(records),
-        inflexible = [r.label for r in records if r.inflexible],
+        inflexible = [r.label for r in records if r.inflexible], not_in_objective = not_in_objective,
     )
 end
 
@@ -231,6 +248,7 @@ for (case_name, network, φ, make_gm, optimizer) in PAPER_CASES
                       s.objective, s.status, s.total, s.min, s.max, s.increase, s.decrease, s.n_flexible, s.n, s.time,
                       isempty(s.inflexible) ? "" : "  inflexible: " * join(s.inflexible, ",")))
         s.n <= 6 && log!("          widths " * join([@sprintf("%s=%.4f", r.label, max(r.hi - r.lo, 0.0)) for r in s.records], "  "))
+        isempty(s.not_in_objective) || log!("          not in the objective (can inject): " * join(s.not_in_objective, ","))
     end
 
     solved = filter(s -> haskey(s, :records), summaries)
