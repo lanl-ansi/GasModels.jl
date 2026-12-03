@@ -230,17 +230,17 @@ function _add_residual_bound_constraints!(
                 JuMP.@constraint(model, -r_minus[row] >= ω_scaled * ℓ_x_plus[flow_idx]^2)
             end
         else
-            # Flow reversal allowed: use conservative symmetric bounds
-            # Generic bound: r ∈ [-ω·max(ℓ²), +ω·max(ℓ²)]
-            # This is conservative but valid for any flow direction
+            # Flow reversal allowed: the residual can take either sign, but |γ| ≤ ω·Δf²
+            # (d(f|f|)/df = 2|f| changes at most at rate 2), so r ∈ [-ω·max(ℓ²), +ω·max(ℓ²)].
+            # r⁺ ≥ ω·max(ℓ_f^-, ℓ_f^+)² and r⁻ ≤ -ω·max(ℓ_f^-, ℓ_f^+)², each as two inequalities.
+            # The other sides need no bound: the self-mapping constraints only get harder as
+            # r⁺ grows or r⁻ falls, so the optimum never goes past these values.
+            # Conservative but valid for any flow direction.
             # TODO: Implement tighter bounds from Section 1.4.2 of research document
-            max_delta_f_sqr = max(ℓ_x_minus[flow_idx]^2, ℓ_x_plus[flow_idx]^2)
-            max_residual = ω_scaled * max_delta_f_sqr
-
-            JuMP.@constraint(model, r_minus[row] <= max_residual)
-            JuMP.@constraint(model, r_plus[row] >= max_residual)
-            JuMP.@constraint(model, -r_minus[row] <= max_residual)
-            JuMP.@constraint(model, -r_plus[row] >= -max_residual)
+            JuMP.@constraint(model, r_plus[row] >= ω_scaled * ℓ_x_minus[flow_idx]^2)
+            JuMP.@constraint(model, r_plus[row] >= ω_scaled * ℓ_x_plus[flow_idx]^2)
+            JuMP.@constraint(model, -r_minus[row] >= ω_scaled * ℓ_x_minus[flow_idx]^2)
+            JuMP.@constraint(model, -r_minus[row] >= ω_scaled * ℓ_x_plus[flow_idx]^2)
         end
         row += 1
     end
