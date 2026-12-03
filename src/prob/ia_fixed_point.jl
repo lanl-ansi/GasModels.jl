@@ -9,16 +9,20 @@ function _prepare_ia_fixed_point!(gm::AbstractGasModel)
     _complete_ia_fixed_point!(fp)
 
     ia_ext[:fixed_point] = fp
-    ia_ext[:reversal_allowed] = _ia_reversal_allowed(gm)
+    # [not used] Flow reversal is set by `build_ia_model(...; reversal_allowed)`; this stored copy
+    # was never read, so setting `gm.ext[:reversal_allowed]` had no effect.
+    # ia_ext[:reversal_allowed] = _ia_reversal_allowed(gm)
     return fp
 end
 
+#= [not used] reversal_allowed from gm.ext, from before it became a build_ia_model keyword
 function _ia_reversal_allowed(gm::AbstractGasModel)::Bool
     ia_ext = get(gm.ext, :ia, Dict{Symbol,Any}())
     value = get(ia_ext, :reversal_allowed, get(gm.ext, :reversal_allowed, false))
     value isa Bool || @_error("IA `reversal_allowed` must be true or false")
     return value
 end
+=#
 
 function _complete_ia_fixed_point!(fp::AbstractDict)
     if haskey(fp, "nw")
