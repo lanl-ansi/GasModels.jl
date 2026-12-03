@@ -12,7 +12,7 @@ Outputs, under ~/Documents/Github/JuliaProjects/NG-IA/:
   - summaries/paper_results.txt   results for every case and objective
   - plots/paper/gaslib40_map_phi<φ>_<objective>.{png,pdf}   network map with per-delivery ranges
   - plots/paper/gaslib40_ranges_phi<φ>.{png,pdf}            per-delivery ranges, one panel per objective
-  - plots/paper/case6_<scenario>.{png,pdf}                 per-transfer ranges, one panel per objective
+  - plots/paper/case6_fp-<change>_box-<change>.{png,pdf}   per-transfer ranges, one panel per objective
 
 Run from GasModels.jl directory (Plots must be available in the active environment stack):
     julia --project=. test/ia_paper.jl
@@ -233,12 +233,12 @@ log!(@sprintf("\nGasLib-40 uniform-scaling capacity: λ* = %.4f (%s); total deli
 log!("  OGF with deliveries at 0.99 λ*: $(capacity.below); at 1.01 λ*: $(capacity.above)")
 
 all_results = []
-for (case_name, network, φ, make_gm, optimizer) in PAPER_CASES
-    gm = make_gm()
-    summaries = [run_case(gm, optimizer, objective) for objective in OBJECTIVES]
-    push!(all_results, (case_name, network, φ, gm, summaries))
+for case in PAPER_CASES
+    gm = case.make_gm()
+    summaries = [run_case(gm, case.optimizer, objective) for objective in OBJECTIVES]
+    push!(all_results, (case.name, summaries))
 
-    log!("\n== $case_name")
+    log!("\n== $(case.name)  ($(case.title))")
     for s in summaries
         if !haskey(s, :records)
             log!(@sprintf("  %-7s %s", s.objective, s.status))
@@ -253,21 +253,20 @@ for (case_name, network, φ, make_gm, optimizer) in PAPER_CASES
 
     solved = filter(s -> haskey(s, :records), summaries)
     length(solved) == length(OBJECTIVES) || continue
-    if network == :gaslib40
+    if case.network == :gaslib40
         for s in solved
-            save_plot(plot_gaslib40_map(gm, φ, s), "gaslib40_map_phi$(Int(φ))_$(s.objective)")
+            save_plot(plot_gaslib40_map(gm, case.φ, s), "gaslib40_map_phi$(Int(case.φ))_$(s.objective)")
         end
-        save_plot(plot_ranges("GasLib-40, delivery max = $(Int(φ)) × nominal", solved, "GasLib sink"),
-                  "gaslib40_ranges_phi$(Int(φ))")
+        save_plot(plot_ranges(case.title, solved, "GasLib sink"), "gaslib40_ranges_phi$(Int(case.φ))")
     else
-        save_plot(plot_ranges(case_name, solved, "transfer"; stacked = false), "case6_" * replace(case_name, "case-6 " => ""))
+        save_plot(plot_ranges(case.title, solved, "transfer"; stacked = false), case.name)
     end
 end
 
 log!("\n" * "="^100)
 log!("SUMMARY")
 log!(@sprintf("%-38s %-7s %9s %9s %9s %9s  %s", "case", "obj", "total", "min*", "max", "flexible", "inflexible (maxmin)"))
-for (case_name, _, _, _, summaries) in all_results, s in summaries
+for (case_name, summaries) in all_results, s in summaries
     if haskey(s, :records)
         log!(@sprintf("%-38s %-7s %9.4f %9.4f %9.4f %6d/%-2d  %s", case_name, s.objective, s.total, s.min, s.max,
                       s.n_flexible, s.n, join(s.inflexible, ",")))

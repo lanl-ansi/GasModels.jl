@@ -31,8 +31,11 @@ Fixed point: OGF with every delivery pinned at its nomination (the GasSteadySim 
 
 Case-6 scenarios
 ----------------
-`CASE6_SCENARIOS` entries are `(name, mutate_fp!, mutate_box!)`: `mutate_fp!` edits the data the
-OGF fixed point is solved on, `mutate_box!` the data whose bounds define the IA box. Numerics: the
+Each scenario applies one change to the data the OGF fixed point is solved on (`mutate_fp!`) and one
+to the data whose bounds define the IA box (`mutate_box!`), and is named after both:
+`fp-<change>_box-<change>`, e.g. `fp-rcap30_box-base` (fixed point with receipt 1 capped at
+30 kg/s, IA box with the original bounds). Changes: `base` (none), `rcap<c>` (receipt 1's injection
+and nominal capped at c kg/s), `pmin<s>` (every junction's p_min × s). Numerics: the
 fixed point is solved with Ipopt's bound relaxation off (by default Ipopt relaxes bounds by
 ~1e-4 kg/s here), and SCIP's feasibility tolerance is 1e-7 per-unit (default 1e-6 ≈ 0.008 kg/s,
 above δ). GasLib-40 needs neither: its default fixed point respects every bound and its certified
@@ -182,14 +185,27 @@ function scenario_pmin_scale(scale::Real)
     end
 end
 
+"A change to the case-6 data: short label (for file names), title label (for plots), and mutator."
+const CASE6_BASE = (label = "base", title = "base", mutate! = scenario_base!)
+case6_receipt_cap(cap) = (label = "rcap$(cap)", title = "receipt ≤ $(cap) kg/s", mutate! = scenario_receipt_cap(cap))
+case6_pmin_scale(scale) = (label = "pmin$(scale)", title = "p_min × $(scale)", mutate! = scenario_pmin_scale(scale))
+
+"A scenario applies one change to the fixed-point (OGF) data and one to the IA box data."
+case6_scenario(fp, box) = (
+    name = "fp-$(fp.label)_box-$(box.label)",
+    title = "Fixed point: $(fp.title) · IA box: $(box.title)",
+    mutate_fp! = fp.mutate!, mutate_box! = box.mutate!,
+)
+
+# Same change for the fixed point and the IA box first, then the two that change them separately
 const CASE6_SCENARIOS = [
-    ("base", scenario_base!, scenario_base!),
-    ("receipt_cap30", scenario_receipt_cap(30), scenario_receipt_cap(30)),
-    ("receipt_cap100", scenario_receipt_cap(100), scenario_receipt_cap(100)),
-    ("receipt_cap30_fixedpt_fullbox", scenario_receipt_cap(30), scenario_base!),
-    ("pmin_x0.5", scenario_pmin_scale(0.5), scenario_pmin_scale(0.5)),
-    ("pmin_x1.2", scenario_pmin_scale(1.2), scenario_pmin_scale(1.2)),
-    ("base_fixedpt_pmin_x0.5_box", scenario_base!, scenario_pmin_scale(0.5)),
+    case6_scenario(CASE6_BASE, CASE6_BASE),
+    case6_scenario(case6_receipt_cap(30), case6_receipt_cap(30)),
+    case6_scenario(case6_receipt_cap(100), case6_receipt_cap(100)),
+    case6_scenario(case6_pmin_scale(0.5), case6_pmin_scale(0.5)),
+    case6_scenario(case6_pmin_scale(1.2), case6_pmin_scale(1.2)),
+    case6_scenario(case6_receipt_cap(30), CASE6_BASE),
+    case6_scenario(CASE6_BASE, case6_pmin_scale(0.5)),
 ]
 
 "Case-6 IA gas model at the scenario's fixed point (exact bounds), with the scenario's box bounds."
@@ -210,8 +226,13 @@ end
     All cases
 =============================================================================#
 
-"(name, network, φ, build gas model, SCIP optimizer) for every case in the paper."
+"""
+Every case in the paper: `name` (for the summary and file names), `title` (for plots), `network`,
+`φ` (GasLib-40 only), `make_gm` (builds the gas model at its fixed point), and `optimizer` (SCIP).
+"""
 const PAPER_CASES = vcat(
-    [("case-6 $name", :case6, nothing, () -> case6_gm(fp!, box!), SCIP_CASE6) for (name, fp!, box!) in CASE6_SCENARIOS],
-    [("GasLib-40 φ=$(Int(φ))", :gaslib40, φ, () -> gaslib40_gm(φ), SCIP_DEFAULT) for φ in (1.0, 2.0)],
+    [(name = "case6_$(sc.name)", title = "Case-6 — $(sc.title)", network = :case6, φ = nothing,
+      make_gm = () -> case6_gm(sc.mutate_fp!, sc.mutate_box!), optimizer = SCIP_CASE6) for sc in CASE6_SCENARIOS],
+    [(name = "gaslib40_phi$(Int(φ))", title = "GasLib-40 — delivery max = $(Int(φ)) × nominal", network = :gaslib40, φ = φ,
+      make_gm = () -> gaslib40_gm(φ), optimizer = SCIP_DEFAULT) for φ in (1.0, 2.0)],
 )
