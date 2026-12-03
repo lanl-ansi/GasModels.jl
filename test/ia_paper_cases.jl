@@ -35,11 +35,18 @@ Each scenario applies one change to the data the OGF fixed point is solved on (`
 to the data whose bounds define the IA box (`mutate_box!`), and is named after both:
 `fp-<change>_box-<change>`, e.g. `fp-rcap30_box-base` (fixed point with receipt 1 capped at
 30 kg/s, IA box with the original bounds). Changes: `base` (none), `rcap<c>` (receipt 1's injection
-and nominal capped at c kg/s), `pmin<s>` (every junction's p_min × s). Numerics: the
-fixed point is solved with Ipopt's bound relaxation off (by default Ipopt relaxes bounds by
-~1e-4 kg/s here), and SCIP's feasibility tolerance is 1e-7 per-unit (default 1e-6 ≈ 0.008 kg/s,
-above δ). GasLib-40 needs neither: its default fixed point respects every bound and its certified
-widths (≥ 1.7 kg/s) are far above its noise floor (≈ 0.023 kg/s).
+and nominal capped at c kg/s), `pmin<s>` (every junction's p_min × s). The case-6 fixed point is
+solved with Ipopt's bound relaxation off (by default Ipopt relaxes bounds by ~1e-4 kg/s here);
+GasLib-40's default fixed point already respects every bound.
+
+Solver tolerance (both networks)
+--------------------------------
+SCIP's feasibility tolerance is 1e-7 per-unit (default 1e-6). The residual bounds r ≥ ω·ℓ² hold
+only up to this tolerance, so for pipes whose bound is about that small the solver can drop the
+curvature term. At 1e-6 that is worth up to 0.083 kg/s on GasLib-40 (about 5% of its smallest
+certified width) and ~0.008 kg/s on case-6 (above δ). At 1e-7 it is ≤ 0.018 kg/s (≤ 1% of the
+smallest width) with no change in run time and no failed solves; 1e-8 gains little and can hit
+the time limit (GasLib-40 φ = 2, log).
 """
 
 using GasModels, JuMP, Ipopt, SCIP
@@ -51,9 +58,8 @@ const ACCEPTABLE_STATUSES = (MOI.LOCALLY_SOLVED, MOI.OPTIMAL, MOI.ALMOST_LOCALLY
 const IPOPT = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0)
 const IPOPT_EXACT_BOUNDS = optimizer_with_attributes(Ipopt.Optimizer, "print_level" => 0, "bound_relax_factor" => 0.0,
                                                      "honor_original_bounds" => "yes", "tol" => 1e-10, "constr_viol_tol" => 1e-10)
-const SCIP_DEFAULT = optimizer_with_attributes(SCIP.Optimizer, "display/verblevel" => 0, "limits/time" => 300.0)
-const SCIP_CASE6 = optimizer_with_attributes(SCIP.Optimizer, "display/verblevel" => 0, "limits/time" => 300.0,
-                                             "numerics/feastol" => 1e-7)
+const SCIP_OPT = optimizer_with_attributes(SCIP.Optimizer, "display/verblevel" => 0, "limits/time" => 300.0,
+                                           "numerics/feastol" => 1e-7)
 
 
 #=============================================================================
@@ -232,7 +238,7 @@ Every case in the paper: `name` (for the summary and file names), `title` (for p
 """
 const PAPER_CASES = vcat(
     [(name = "case6_$(sc.name)", title = "Case-6 — $(sc.title)", network = :case6, φ = nothing,
-      make_gm = () -> case6_gm(sc.mutate_fp!, sc.mutate_box!), optimizer = SCIP_CASE6) for sc in CASE6_SCENARIOS],
+      make_gm = () -> case6_gm(sc.mutate_fp!, sc.mutate_box!), optimizer = SCIP_OPT) for sc in CASE6_SCENARIOS],
     [(name = "gaslib40_phi$(Int(φ))", title = "GasLib-40 — delivery max = $(Int(φ)) × nominal", network = :gaslib40, φ = φ,
-      make_gm = () -> gaslib40_gm(φ), optimizer = SCIP_DEFAULT) for φ in (1.0, 2.0)],
+      make_gm = () -> gaslib40_gm(φ), optimizer = SCIP_OPT) for φ in (1.0, 2.0)],
 )
