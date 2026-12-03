@@ -401,7 +401,7 @@ function _get_pipe_entry(pipe, junctions, density::Float64)
 
     # Compute the friction factor as per ``The Gas Transmission Problem Solved by an
     # Extension of the Simplex Algorithm'' by De Wolf and Smeers (2000).
-    friction_factor = (2.0 * log(3.7 * diameter * inv(roughness)))^(-2)
+    friction_factor = (2.0 * log10(3.7 * diameter * inv(roughness)))^(-2)
 
     # Determine bidirectionality.
     flow_min = density * parse(Float64, pipe["flowMin"][:value]) * inv(3.6)
