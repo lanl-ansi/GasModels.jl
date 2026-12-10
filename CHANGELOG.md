@@ -2,6 +2,7 @@
 
 ## staged 
 
+- Add optional Zarr v3 export for prepared single-network steady-state cases and solve results.
 - Split steady-state transfer variables into two variables (the positive and negative component)
 
 ## v0.13.5

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 328" role="img" aria-labelledby="title description">
+  <title id="title">Steady-state Zarr groups and scenario chunks</title>
+  <desc id="description">A Zarr store has topology, scenarios, contingencies, inputs, targets, and provenance groups. A pipe mass flow array with 70 scenarios and four pipes has three chunks. They span scenarios 0–31, 32–63, and 64–69, and all four pipes.</desc>
+  <style>
+    text { fill: #182536; font: 14px system-ui, sans-serif; }
+    .code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .heading { font-size: 16px; font-weight: 700; }
+    .detail { fill: #40546a; font-size: 13px; }
+    .panel { fill: #fff; stroke: #cbd5e1; }
+    .branch { fill: none; stroke: #8295aa; }
+  </style>
+
+  <rect class="panel" x="1" y="1" width="378" height="326" rx="10"/>
+  <rect class="panel" x="391" y="1" width="376" height="326" rx="10"/>
+
+  <text class="heading code" x="21" y="31">case.zarr</text>
+  <text class="detail" x="21" y="55">Root attributes hold the schema and source case ID</text>
+  <path class="branch" d="M29 76 V286 M29 101 H48 M29 138 H48 M29 175 H48 M29 212 H48 M29 249 H48 M29 286 H48"/>
+
+  <g class="code">
+    <text x="58" y="106">topology</text>
+    <text x="58" y="143">scenarios</text>
+    <text x="58" y="180">contingencies</text>
+    <text x="58" y="217">inputs</text>
+    <text x="58" y="254">targets</text>
+    <text x="58" y="291">provenance</text>
+  </g>
+  <g class="detail">
+    <text x="183" y="106">Asset IDs and connections</text>
+    <text x="183" y="143">Scenario rows and baseline links</text>
+    <text x="183" y="180">Events and scenario offsets</text>
+    <text x="183" y="217">Effective case values</text>
+    <text x="183" y="254">Solve values and validity masks</text>
+    <text x="183" y="291">Run metadata</text>
+  </g>
+
+  <text class="heading code" x="411" y="31">targets/pipe_mass_flow</text>
+  <text class="detail" x="411" y="55">70 scenarios × 4 pipes, in xarray axis order</text>
+  <text x="411" y="106">Scenario rows</text>
+  <g text-anchor="middle">
+    <text x="638" y="79">Pipe ID</text>
+    <text class="code" x="560" y="106">1</text>
+    <text class="code" x="612" y="106">2</text>
+    <text class="code" x="664" y="106">3</text>
+    <text class="code" x="716" y="106">4</text>
+  </g>
+
+  <rect x="534" y="117" width="208" height="64" fill="#dceafd" stroke="#7898bc"/>
+  <rect x="534" y="181" width="208" height="64" fill="#d6eef0" stroke="#729a9d"/>
+  <rect x="534" y="245" width="208" height="39" fill="#f9e9ce" stroke="#b49460"/>
+  <g class="code">
+    <text x="411" y="154">0–31</text>
+    <text x="411" y="218">32–63</text>
+    <text x="411" y="270">64–69</text>
+  </g>
+  <g text-anchor="middle">
+    <text x="638" y="154">Chunk 0</text>
+    <text x="638" y="218">Chunk 1</text>
+    <text x="638" y="270">Chunk 2, edge</text>
+  </g>
+  <text class="detail" x="411" y="309">Nominal chunk shape is 32 scenarios × 4 pipes</text>
+</svg>

@@ -19,7 +19,8 @@ makedocs(
             "Result Data Format" => "result-data.md",
             "Mathematical Model" => "math-model.md",
             "Direction Model" => "direction.md",
-            "Gas Contingency" => "contingency.md"
+            "Gas Contingency" => "contingency.md",
+            "Steady-State Zarr Export" => "steady-state-zarr.md",
         ],
         "Library" => [
             "Network Formulations" => "formulations.md",
