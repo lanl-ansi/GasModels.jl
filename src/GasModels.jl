@@ -109,6 +109,7 @@ module GasModels
     include("io/solution_hints.jl")
     include("io/separated_data.jl")
     include("io/contingency.jl")
+    include("io/steady_state_zarr.jl")
 
     include("core/base.jl")
     include("core/types.jl")
