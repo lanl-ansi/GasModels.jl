@@ -32,12 +32,6 @@ function parse_file(file::String; skip_correct::Bool = false, correct_slack_node
 end
 
 
-"""
-    correct_network_data!(data::Dict{String,Any})
-
-Data integrity checks
-"""
-
 #check that no pipes have diameter or length = 0
 #check that no elevation change is larger than the length of the pipe
 function check_pipeline_geometry!(data::Dict{String,Any})
@@ -96,6 +90,11 @@ function check_soundspeed!(mn_data::Dict{String,Any}; tol=0.5)
     return nothing
 end
 
+"""
+    correct_network_data!(data::Dict{String,Any})
+
+Data integrity checks
+"""
 function correct_network_data!(data::Dict{String,Any}, slack_nodes::Bool = false)
     check_non_negativity(data)
     check_pipeline_geometry!(data) #geo must be checked before per-unit conversion
